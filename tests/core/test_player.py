@@ -619,6 +619,18 @@ class TestCombatStats:
         # 10 * 2 = 20
         assert p.armor_pen == pytest.approx(20.0)
 
+    @pytest.mark.unit
+    @pytest.mark.formulas
+    def test_armor_pen_gm_rounding_half_up(self):
+        """Regression: +25 flat AP (F10 lvl 25) with F29 'Armor Pen/Ability Cooldowns' at 3 levels (+2% each)
+        produces val=26.5 which must round to 27 via GM round-half-up, not banker's rounding (which gives 26)."""
+        p = Player()
+        p.asc1_unlocked = True
+        p.set_upgrade_level(10, 25)  # F10: Armor Pen. — 25 levels × 1.0 = +25 flat
+        p.set_upgrade_level(29, 3)   # F29: Armor Pen/Ability Cooldowns — 3 levels × 0.02 = +6% upg_mult
+
+        # base_ap = 25, upg_mult = 1.0 + 0.06 = 1.06, card_mult = 1.0 → val = 26.5 → GM rounds to 27
+        assert p.armor_pen == 27.0, f"Expected 27 (GM round-half-up), got {p.armor_pen}"   
 
 class TestCritSystem:
     """Test critical hit system calculations"""

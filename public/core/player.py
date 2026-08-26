@@ -448,14 +448,15 @@ class Player:
         stat_calc = self.stat('Per') * (2 + self.u('H33'))
         # leg3 infernal bonus is ROUNDED (129.893 → 130)
         # rare3 uses FULL PRECISION as multiplier
-        # Final result rounding: Verified with 8 test points (no X.5 values hit)
+        # Final result rounding: GameMaker round-half-up (e.g. base_ap=25, card_mult=1.06 → 26.5 → 27)
+        # NOTE: X.5 values can occur (e.g. +25 flat, +6% card) — must use _gm_int not round()
         base_ap = self.u('F10') + self.u('F17') + self.u('H36') + stat_calc + round(self.inf('leg3'))
         
         upg_mult = 1.0 + (0.03 * self.stat('Int')) + self.u('F29')
         card_mult = 1.0 + self.inf('rare3')
         
         val = base_ap * upg_mult * card_mult
-        return round(val)
+        return self._gm_int(val, drift=0)
 
     @property
     def atk_spd(self): return 1.0
