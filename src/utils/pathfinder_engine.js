@@ -795,7 +795,6 @@ export async function runPathfinderSimulation(startState, targetLevel, initialFr
         let t_next_card = Infinity;
         let nextCardId = null;
         let nextCardTargetLevel = null;
-
         // Scan the block cards to see if an expected drop is approaching
         for (const blockId of Object.keys(BLOCK_MIN_FLOORS)) {
             if (!state.asc1_unlocked && (blockId.startsWith('div') || blockId.endsWith('4'))) continue;
@@ -871,8 +870,8 @@ export async function runPathfinderSimulation(startState, targetLevel, initialFr
             // Enforce Max Floor Unlock Requirements
             const reqFlr = UPGRADE_LEVEL_REQS[upgId] || 0;
             if (state.current_max_floor < reqFlr) continue;
-
-            const cost = calculateUpgradeCost(upgId, currentLvl + 1, 2); // AscTier 2
+            let ascLevel = state.asc1_unlocked + state.asc2_unlocked;
+            const cost = calculateUpgradeCost(upgId, currentLvl + 1, ascLevel);
             
             if (cost) {
                 const currency = cost.currency;
@@ -1442,8 +1441,8 @@ export async function runPathfinderSimulation(startState, targetLevel, initialFr
 
             const reqFlr = UPGRADE_LEVEL_REQS[upgId] || 0;
             if (state.current_max_floor < reqFlr) continue;
-
-            const cost = calculateUpgradeCost(upgId, currentLvl + 1, 2);
+            let ascLevel = state.asc1_unlocked + state.asc2_unlocked;
+            const cost = calculateUpgradeCost(upgId, currentLvl + 1, ascLevel);
             if (cost) {
                 if (cost.currency === 'gems' || (frags[ cost.currency ] || 0) >= cost.amount) {
                     hasInstantUpgrade = true;
