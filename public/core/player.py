@@ -97,7 +97,9 @@ class Player:
         24: ("Statue Count", "W4 Statues Gilded (Infernal Card Multiplier)"),
         25: ("World Quest", "World Quest 22 (Infernal Card Multiplier)"),
         26: ("Divine Challenge", "Divine Challenge 14 (Fragment Gain)"),
-        27: ("Divine Challenge", "Divine Challenge 17 (Infernal Card Multiplier)")
+        27: ("Divine Challenge", "Divine Challenge 17 (Infernal Card Multiplier)"),
+        28: ("Obelisk", "Obelisk Level (Fragment Gain at 38, Loot Mod Chance at 66)"),
+        29: ("Founder Lounge", "Founder Lounge Tier (Fragment Gain)")
     }
 
     def __init__(self):
@@ -226,6 +228,7 @@ class Player:
             elif lvl == 4: w['W20'] = self.arch_ability_infernal_bonus
         elif row == 21:
             self.hades_idol_level = lvl
+        elif row == 29: w['W29'] = 1.0 + lvl * 0.0075 if lvl >= 5 else 1.0  # unlocks at Founder tier 5
 
     def u(self, cell): 
         if not self.asc1_unlocked:
@@ -522,6 +525,8 @@ class Player:
         challenge14_mult = 1.1 if challenge14_completed else 1.0
         
         val *= self.u('F42') * self.w('W15', default=1.0) * challenge14_mult * (1.0 + self.inf('dirt3')) * (1.0 + self.inf('leg1'))
+        obelisk38_mult = 1.05 if self.external_levels.get(28, 0) >= 38 else 1.0
+        val *= obelisk38_mult * self.w('W29', default=1.0)
         return self._gm_mult(val, 2)
 
     @property
@@ -529,7 +534,9 @@ class Player:
     @property
     def exp_mod_gain(self): return (3.0 + self.u('F38') + self.u('H53')) * (1.0 + self.u('F55') + self.stat('Corr') * (0.01 + self.u('H52')))
     @property
-    def loot_mod_chance(self): return self.u('H5') + self.u('F24') + self.u('F44') + self.w('W18') + ((0.003 + self.u('F33')) * self.stat('Per')) + (0.002 * self.stat('Luck')) + self.inf('myth2') + self.inf('div4')
+    def loot_mod_chance(self):
+        obelisk66_bonus = 0.02 if self.external_levels.get(28, 0) >= 66 else 0.0
+        return self.u('H5') + self.u('F24') + self.u('F44') + self.w('W18') + obelisk66_bonus + ((0.003 + self.u('F33')) * self.stat('Per')) + (0.002 * self.stat('Luck')) + self.inf('myth2') + self.inf('div4')
     @property
     def loot_mod_gain(self): return (2.0 + self.u('F16') + self.u('F27')) * (1.0 + self.u('F55') + self.stat('Corr') * (0.01 + self.u('H52'))) * (1.0 + self.inf('dirt1')) * (1.0 + self.inf('rare4'))
     @property

@@ -5,7 +5,7 @@
 // (see scripts/run_baseline_sims.mjs).
 //
 // Two entry points:
-//   packPlayerState(engineState)             -> 484-byte Uint8Array
+//   packPlayerState(engineState)             -> 516-byte Uint8Array
 //   decodeResult(memory, ptr, len, startSP)  -> metrics dict (Pyodide-shaped)
 //
 // Off by default. Only invoked when useWasmEngine / WASM_ENGINE=1 is set.
@@ -28,8 +28,8 @@
     }
   };
 
-  const SCHEMA_VERSION = 1;
-  const INPUT_SIZE = 484;
+  const SCHEMA_VERSION = 2;
+  const INPUT_SIZE = 516;
 
   // Canonical block ordering — must match BlockId enum in project_config.rs.
   const BLOCK_IDS = [
@@ -45,7 +45,7 @@
   /**
    * Pack the engine_state dict (toEngineState shape: snake_case fields,
    * upgrade_levels keyed by integer-or-string IDs, cards keyed by block_id
-   * strings, base_stats keyed by Stat name) into the 484-byte buffer
+   * strings, base_stats keyed by Stat name) into the 516-byte buffer
    * engine_wasm expects.
    */
   function packPlayerState(s) {
@@ -78,10 +78,10 @@
       dv.setUint32(60 + i * 4, (v | 0), true);
     }
 
-    // external_levels[22] — IDs 0..21; 0..3 unused but present in the buffer
+    // external_levels[30] — IDs 0..29; 0..3 unused but present in the buffer
     // Note: -1 means "not unlocked", 0 means "unlocked but not upgraded"
     const ext = s.external_levels || {};
-    for (let i = 0; i < 22; i++) {
+    for (let i = 0; i < 30; i++) {
       const v = ext[i] ?? ext[String(i)] ?? 0;
       dv.setInt32(284 + i * 4, (v | 0), true);  // Use setInt32 to preserve -1
     }
@@ -90,7 +90,7 @@
     const cards = s.cards || {};
     for (let i = 0; i < 28; i++) {
       const v = cards[BLOCK_IDS[i]] || 0;
-      dv.setUint32(372 + i * 4, (v | 0), true);
+      dv.setUint32(404 + i * 4, (v | 0), true);
     }
 
     return u8;

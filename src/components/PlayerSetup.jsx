@@ -20,6 +20,7 @@ export default function PlayerSetup() {
   const { asc1_unlocked, asc2_unlocked, arch_level, current_max_floor, starting_speed_pool, base_stats, upgrade_levels, external_levels, cards, arch_ability_infernal_bonus, total_infernal_cards, geoduck_unlocked, hades_unlocked, calculated_stats, setSetting, setBaseStat, setUpgradeLevel, setCardLevel, setExternalGroup, loadStateFromJson, setSandboxStat, hideMaxed, setHideMaxed, useGridLayout, setUseGridLayout, activeSubTab, setActiveSubTab, setActiveTab, setSimActiveSubTab, profiles, activeProfileId, createProfile, loadProfile, saveToProfile, renameProfile, deleteProfile, resetState } = useStore();
   const [isDragging, setIsDragging] = useState(false);
   const [showDiffModal, setShowDiffModal] = useState(false);
+  const canAscend = asc1_unlocked || (parseInt(external_levels[28]) || 0) >= 66;
 
   const diffs = useMemo(() => {
     if (!showDiffModal || !activeProfileId) return [ ];
@@ -52,7 +53,11 @@ export default function PlayerSetup() {
 
     EXTERNAL_UI_GROUPS.forEach(g => {
       const id = g.rows[0];
-      check('External Upgrades', g.name, d.external_levels[id] || 0, external_levels[id] || 0, () => setExternalGroup(g.rows, d.external_levels[id] || 0));
+      const unset_val = g.id === 'founder' ? -1 : 0;
+      const saved_val = (d.external_levels[id] ?? unset_val) || 0;
+      // Ascension 1 unlocks at Obelisk 66; revert Ascension 1 first to restore a lower saved level.
+      const revert_val = g.id === 'obelisk' && asc1_unlocked ? Math.max(66, saved_val) : saved_val;
+      check('External Upgrades', g.name, saved_val, (external_levels[id] ?? unset_val) || 0, () => setExternalGroup(g.rows, revert_val));
     });
 
     const tierNames =[ 'None', 'Regular', 'Gilded', 'Poly', 'Infernal' ];
@@ -90,7 +95,8 @@ export default function PlayerSetup() {
     if ((total_infernal_cards || 0) !== (active.data.total_infernal_cards || 0)) return true;
     if (!isEq(base_stats, active.data.base_stats)) return true;
     if (!isEq(upgrade_levels, active.data.upgrade_levels)) return true;
-    if (!isEq(external_levels, active.data.external_levels)) return true;
+    // A missing Founder Lounge Tier (row 29) means not purchased.
+    if (!isEq({ 29: -1, ...external_levels }, { 29: -1, ...active.data.external_levels })) return true;
     if (!isEq(cards, active.data.cards)) return true;
     
     return false;
@@ -178,7 +184,7 @@ export default function PlayerSetup() {
         external_upgrades["Kromak Statue"] = state.external_levels[group.rows[0]] || 0;  // Row 23: toggle
         external_upgrades["W4 Statues Gilded"] = state.external_levels[group.rows[1]] || 0;  // Row 24: count
       } else {
-        external_upgrades[group.name] = state.external_levels[group.rows[0]] || 0;
+        external_upgrades[group.name] = (state.external_levels[group.rows[0]] ?? (group.id === 'founder' ? -1 : 0)) || 0;
       }
     });
     external_upgrades["Geoduck Unlocked"] = !!state.geoduck_unlocked;
@@ -198,13 +204,15 @@ export default function PlayerSetup() {
     const syncedProfiles = (state.profiles || []).map(profile => {
       const syncedProfile = JSON.parse(JSON.stringify(profile)); // Deep clone
       if (syncedProfile.data && syncedProfile.data.external_levels) {
-        // Add missing rows 22-27 with default value 0
+        // Add missing rows 22-29 with default value 0 (-1 for Founder: not purchased)
         if (syncedProfile.data.external_levels[22] === undefined) syncedProfile.data.external_levels[22] = 0;  // Lynx Star
         if (syncedProfile.data.external_levels[23] === undefined) syncedProfile.data.external_levels[23] = 0;  // Kromak Statue
         if (syncedProfile.data.external_levels[24] === undefined) syncedProfile.data.external_levels[24] = 0;  // W4 Statues Gilded
         if (syncedProfile.data.external_levels[25] === undefined) syncedProfile.data.external_levels[25] = 0;  // World Quest 22
         if (syncedProfile.data.external_levels[26] === undefined) syncedProfile.data.external_levels[26] = 0;  // Divine Challenge 14
         if (syncedProfile.data.external_levels[27] === undefined) syncedProfile.data.external_levels[27] = 0;  // Divine Challenge 17
+        if (syncedProfile.data.external_levels[28] === undefined) syncedProfile.data.external_levels[28] = 0;  // Obelisk Level
+        if (syncedProfile.data.external_levels[29] === undefined) syncedProfile.data.external_levels[29] = -1;  // Founder Lounge Tier
       }
       return syncedProfile;
     });
@@ -438,7 +446,7 @@ export default function PlayerSetup() {
           <h3 className="font-bold mb-4 flex items-center gap-2">⚙️ Global Settings</h3>
           
           <label data-tour="setup-asc" className="flex items-center gap-2 mb-2 cursor-pointer">
-            <input type="checkbox" checked={asc1_unlocked} onChange={(e) => {
+            <input type="checkbox" disabled={!canAscend} checked={asc1_unlocked} onChange={(e) => {
               const isAscending = e.target.checked;
               setSetting('asc1_unlocked', isAscending);
               if (!isAscending) setSetting('asc2_unlocked', false);
@@ -451,7 +459,7 @@ export default function PlayerSetup() {
                 }
               }
             }} className="w-5 h-5 accent-st-orange" />
-            <span>Ascension 1 Unlocked</span>
+            <span className={!canAscend ? "opacity-50" : ""}>Ascension 1 Unlocked{!canAscend && " (requires Obelisk 66)"}</span>
           </label>
 
           <label className="flex items-center gap-2 mb-4 cursor-pointer text-st-text">
@@ -853,7 +861,9 @@ export default function PlayerSetup() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {EXTERNAL_UI_GROUPS.map((group) => {
                   if (group.id === 'hestia' || group.id === 'hades') return null; 
-                  const current_val = external_levels[group.rows[0]] ?? 0;
+                  const current_val = external_levels[group.rows[0]] ?? (group.id === 'founder' ? -1 : 0);
+                  // Ascension 1 unlocks at Obelisk 66; applied on blur so typing a new level is not clamped per keystroke.
+                  const min_val = group.id === 'obelisk' && asc1_unlocked ? 66 : (group.ui_type === 'pet' ? -1 : 0);
                   
                   return (
                     <div key={group.id} id={`setup-ext-${group.id}`} className="st-container flex flex-col items-center justify-between p-4 text-center">
@@ -864,7 +874,7 @@ export default function PlayerSetup() {
                           <img key={i} src={`/assets/upgrades/external/${img}`} alt={group.name} style={{ imageRendering: 'pixelated', width: i === 0 ? UI_EXT_SKILL_ICON : UI_EXT_SKILL_TEXT }} onError={(e) => e.target.style.display = 'none'} />
                         ))}
                         {group.img && (
-                          <img src={`/assets/upgrades/external/${group.img}`} alt={group.name} style={{ imageRendering: 'pixelated', width: UI_EXT_IMG_STD }} onError={(e) => e.target.style.display = 'none'} />
+                          <img src={`/assets/upgrades/external/${group.img}`} alt={group.name} style={{ imageRendering: 'pixelated', width: UI_EXT_IMG_STD, maxHeight: group.img_max_height, objectFit: 'contain' }} onError={(e) => e.target.style.display = 'none'} />
                         )}
                         {group.ui_type === 'card' && current_val > 0 && (
                           <div className="relative flex items-center justify-center" style={{ width: UI_BLOCK_CARD_WIDTH * 0.8, height: UI_BLOCK_CARD_WIDTH * 1.0 }}>
@@ -901,6 +911,18 @@ export default function PlayerSetup() {
                             <span>{group.id === 'axolotl' ? 'Axolotl Pet Unlocked' : 'Dino Pet Unlocked'}</span>
                           </label>
                         )}
+
+                        {group.id === 'founder' && (
+                          <label className="flex items-start gap-2 cursor-pointer font-bold mb-1 text-xs mt-2 text-left leading-tight">
+                            <input
+                              type="checkbox"
+                              checked={current_val >= 0}
+                              onChange={(e) => setExternalGroup(group.rows, e.target.checked ? 0 : -1)}
+                              className="w-5 h-5 accent-st-orange shrink-0 mt-0.5"
+                            />
+                            <span>Founder Purchased</span>
+                          </label>
+                        )}
                       </div>
 
                       {(group.ui_type === 'number' || group.ui_type === 'pet' || group.ui_type === 'card') && (
@@ -909,13 +931,13 @@ export default function PlayerSetup() {
                             type="text"
                             inputMode="numeric"
                             pattern="[0-9-]*"
-                            className={`st-input ${(group.id === 'geoduck' && !geoduck_unlocked) || ((group.id === 'axolotl' || group.id === 'dino') && current_val < 0) ? 'opacity-30 cursor-not-allowed' : ''}`} 
+                            className={`st-input ${(group.id === 'geoduck' && !geoduck_unlocked) || ((group.id === 'axolotl' || group.id === 'dino') && current_val < 0) || (group.id === 'founder' && current_val < 0) ? 'opacity-30 cursor-not-allowed' : ''}`} 
                             value={current_val >= 0 ? current_val : 0} 
-                            disabled={(group.id === 'geoduck' && !geoduck_unlocked) || ((group.id === 'axolotl' || group.id === 'dino') && current_val < 0)} 
+                            disabled={(group.id === 'geoduck' && !geoduck_unlocked) || ((group.id === 'axolotl' || group.id === 'dino') && current_val < 0) || (group.id === 'founder' && current_val < 0)} 
                             onFocus={(e) => e.target.select()}
                             onChange={(e) => {
                               const val = parseIntStrict(e.target.value, 0);
-                              if (group.id === 'axolotl' || group.id === 'dino') {
+                              if (group.id === 'axolotl' || group.id === 'dino' || group.id === 'founder') {
                                 setExternalGroup(group.rows, Math.max(0, val));
                               } else {
                                 setExternalGroup(group.rows, val);
@@ -923,28 +945,28 @@ export default function PlayerSetup() {
                             }} 
                             onBlur={(e) => {
                               const val = parseIntStrict(e.target.value, 0);
-                              if (group.id === 'axolotl' || group.id === 'dino') {
+                              if (group.id === 'axolotl' || group.id === 'dino' || group.id === 'founder') {
                                 setExternalGroup(group.rows, Math.min(group.max !== undefined ? group.max : 11, Math.max(0, val)));
                               } else {
-                                setExternalGroup(group.rows, Math.min(group.max !== undefined ? group.max : 9999, Math.max(group.ui_type === 'pet' ? -1 : 0, val)));
+                                setExternalGroup(group.rows, Math.min(group.max !== undefined ? group.max : 9999, Math.max(min_val, val)));
                               }
                             }}
                           />
                           <div className="flex flex-wrap justify-center gap-1 mt-2 w-full">
                             <button 
                               onClick={() => {
-                                if (group.id === 'axolotl' || group.id === 'dino') {
+                                if (group.id === 'axolotl' || group.id === 'dino' || group.id === 'founder') {
                                   setExternalGroup(group.rows, Math.max(0, current_val - 1));
                                 } else {
-                                  setExternalGroup(group.rows, Math.max(group.ui_type === 'pet' ? -1 : 0, current_val - 1));
+                                  setExternalGroup(group.rows, Math.max(min_val, current_val - 1));
                                 }
                               }} 
-                              disabled={(group.id === 'geoduck' && !geoduck_unlocked) || ((group.id === 'axolotl' || group.id === 'dino') && current_val < 0)}
+                              disabled={(group.id === 'geoduck' && !geoduck_unlocked) || ((group.id === 'axolotl' || group.id === 'dino') && current_val < 0) || (group.id === 'founder' && current_val < 0)}
                               className="flex-1 min-w-10 px-1 py-1 text-xs bg-st-secondary text-st-text rounded border border-st-border hover:border-st-orange transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
                             >-1</button>
                             <button 
                               onClick={() => setExternalGroup(group.rows, Math.min(group.max !== undefined ? group.max : 9999, current_val + 1))} 
-                              disabled={(group.id === 'geoduck' && !geoduck_unlocked) || ((group.id === 'axolotl' || group.id === 'dino') && current_val < 0)}
+                              disabled={(group.id === 'geoduck' && !geoduck_unlocked) || ((group.id === 'axolotl' || group.id === 'dino') && current_val < 0) || (group.id === 'founder' && current_val < 0)}
                               className="flex-1 min-w-10 px-1 py-1 text-xs bg-st-secondary text-st-text rounded border border-st-border hover:border-st-orange transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
                             >+1</button>
                             {(group.id === 'axolotl' || group.id === 'dino') && (

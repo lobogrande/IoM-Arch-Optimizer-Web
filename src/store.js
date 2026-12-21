@@ -24,6 +24,17 @@ const isMobileDevice = () => {
   return isMobileUA || (isTouch && window.innerWidth <= 768);
 };
 
+// Ascension 1 unlocks at Obelisk 66, so an Asc1 workspace has cleared at least Obelisk 66.
+const OBELISK_ROW = 28;
+const ASC1_MIN_OBELISK = 66;
+
+const withAscensionObelisk = (data) => {
+  if (!data || !data.asc1_unlocked) return data;
+  const ext = data.external_levels || {};
+  if ((parseInt(ext[OBELISK_ROW]) || 0) >= ASC1_MIN_OBELISK) return data;
+  return { ...data, external_levels: { ...ext, [OBELISK_ROW]: ASC1_MIN_OBELISK } };
+};
+
 const getWorkspaceSnapshot = (state) => ({
   asc1_unlocked: state.asc1_unlocked,
   asc2_unlocked: state.asc2_unlocked,
@@ -78,7 +89,7 @@ const useStore = create(
   
   // Upgrades & Cards
   upgrade_levels: {},
-  external_levels: {},
+  external_levels: { [OBELISK_ROW]: ASC1_MIN_OBELISK },
   cards: {},
   card_progress: {},
   frags: { com: 0, rare: 0, epic: 0, leg: 0, myth: 0, div: 0 },
@@ -189,6 +200,10 @@ const useStore = create(
       updates.upgrade_levels = newUpgs;
     }
 
+    if (key === 'asc1_unlocked' && value) {
+      updates.external_levels = withAscensionObelisk({ asc1_unlocked: true, external_levels: state.external_levels }).external_levels;
+    }
+
     // --- ENFORCE SANITIZATION FOR ASCENSION 1 ---
     if (key === 'asc1_unlocked' && value === false) {
       updates.asc2_unlocked = false; // Cascading lock
@@ -276,7 +291,7 @@ const useStore = create(
   loadProfile: (id) => set((state) => {
     const prof = state.profiles.find(p => p.id === id);
     if (!prof) return { };
-    return { ...prof.data, activeProfileId: id }; // Dumps snapshot back into the workspace
+    return { ...withAscensionObelisk(prof.data), activeProfileId: id }; // Dumps snapshot back into the workspace
   }),
   renameProfile: (id, newName) => set((state) => ({
     profiles: state.profiles.map(p => p.id === id ? { ...p, name: newName } : p)
@@ -341,7 +356,7 @@ const useStore = create(
   resetState: () => set((_state) => {
     const defaultExt = { };
     EXTERNAL_UI_GROUPS.forEach(g => {
-      if (g.ui_type === 'pet') {
+      if (g.ui_type === 'pet' || g.id === 'founder') {
         defaultExt[ g.rows[ 0 ] ] = -1;
       }
     });
@@ -494,8 +509,9 @@ const useStore = create(
             group.rows.forEach(r => newExt[r] = data.external_upgrades[group.name]);
           }
         } else {
-          // Default to 0 for missing groups
-          group.rows.forEach(r => newExt[r] = 0);
+          // Default to 0 for missing groups (-1 for Founder: not purchased)
+          const missing_val = group.id === 'founder' ? -1 : 0;
+          group.rows.forEach(r => newExt[r] = missing_val);
         }
       });
       
@@ -507,6 +523,7 @@ const useStore = create(
       if (newExt[25] === undefined) newExt[25] = 0;  // World Quest 22
       if (newExt[26] === undefined) newExt[26] = 0;  // Divine Challenge 14
       if (newExt[27] === undefined) newExt[27] = 0;  // Divine Challenge 17
+      if (newExt[28] === undefined) newExt[28] = 0;  // Obelisk Level
 
       // Legacy Fallback for very old Streamlit JSON files where Hades was inside settings
       if (data.settings && data.settings.hades_idol_level !== undefined && newExt[21] === undefined) {
@@ -598,9 +615,11 @@ const useStore = create(
       }
     }
 
+    newState.external_levels = withAscensionObelisk(newState).external_levels;
+
     // Profile Injection: Legacy Auto-Migration vs V2 Import
     if (data.profiles) {
-      newState.profiles = data.profiles;
+      newState.profiles = data.profiles.map(p => ({ ...p, data: withAscensionObelisk(p.data) }));
       newState.activeProfileId = data.activeProfileId !== undefined ? data.activeProfileId : null;
 
       // Smart Auto-Matcher: Perform a semantic comparison to heal the workspace if it mathematically matches a profile!
@@ -627,7 +646,8 @@ const useStore = create(
           (newState.total_infernal_cards || 0) === (snap.total_infernal_cards || 0) &&
           isEq(newState.base_stats, snap.base_stats) &&
           isEq(newState.upgrade_levels, snap.upgrade_levels) &&
-          isEq(newState.external_levels, snap.external_levels) &&
+          // A missing Founder Lounge Tier (row 29) means not purchased.
+          isEq({ 29: -1, ...newState.external_levels }, { 29: -1, ...snap.external_levels }) &&
           isEq(newState.cards, snap.cards)
         ) {
           matchedProfile = p;
@@ -678,6 +698,14 @@ const useStore = create(
     {
       name: 'iom-optimizer-storage', // The unique key used in the browser's IndexedDB
       storage: createJSONStorage(() => idbStorage),
+      version: 1,
+      migrate: (persisted, version) => {
+        if (version >= 1) return persisted;
+        return {
+          ...withAscensionObelisk(persisted),
+          profiles: (persisted.profiles || []).map(p => ({ ...p, data: withAscensionObelisk(p.data) })),
+        };
+      },
       partialize: (state) => {
         // Prevent ephemeral states (like the active tour) from saving to IndexedDB.
         // debugRngSeed and useJsKernel intentionally excluded: developer-only

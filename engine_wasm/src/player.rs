@@ -1,7 +1,7 @@
 //! Port of `public/core/player.py`.
 //!
 //! The Player carries the entire derived-stat surface of the engine.  Setters
-//! populate flat `[f64; 56]` arrays for the F/H upgrade values and `[f64; 22]`
+//! populate flat `[f64; 56]` arrays for the F/H upgrade values and `[f64; 30]`
 //! for the W external values; properties read those arrays directly so the
 //! hot path is just array indexes + arithmetic (no hashing).
 //!
@@ -87,6 +87,9 @@ const UPGRADE_DEFS: [UpgDef; 56] = {
     d[55] = upg(Some(0.02),    None);
     d
 };
+
+/// Number of external slots: IDs 0..=29, matching `Player.EXTERNAL_DEF` rows 4..=29.
+pub const EXTERNAL_COUNT: usize = 30;
 
 /// Asc1-locked upgrade IDs.  When `asc1_unlocked = false`, F/H values for
 /// these rows read as 0.0.  From `Player.u()` in player.py.
@@ -197,13 +200,13 @@ pub struct Player {
     pub upgrades_h: [f64; 56],
 
     /// External upgrade levels, indexed by external ID.  IDs 0..=3 are
-    /// unused; valid IDs are 4..=21. Can be -1 (not unlocked), 0 (unlocked),
-    /// or 1..=11 (upgraded).
-    pub external_levels: [i32; 22],
+    /// unused; valid IDs are 4..=29. Can be -1 (not unlocked), 0 (unlocked),
+    /// or a positive level.
+    pub external_levels: [i32; EXTERNAL_COUNT],
     /// Pre-computed external W values, indexed by external ID.
     /// Special: row 8 (Geoduck) stores the raw value here; `w()` applies
     /// the ascension-dependent cap on read.
-    pub external_w: [f64; 22],
+    pub external_w: [f64; EXTERNAL_COUNT],
 
     /// Card levels, indexed by `BlockId as usize`.  Range 0..=4 (4 = Infernal).
     pub cards: [u32; BlockId::COUNT],
@@ -229,8 +232,8 @@ impl Player {
             upgrade_levels: [0; 56],
             upgrades_f: [0.0; 56],
             upgrades_h: [0.0; 56],
-            external_levels: [0; 22],
-            external_w: [0.0; 22],
+            external_levels: [0; EXTERNAL_COUNT],
+            external_w: [0.0; EXTERNAL_COUNT],
             cards: [0; BlockId::COUNT],
             infernal_cache: [0.0; BlockId::COUNT],
         };
@@ -239,7 +242,7 @@ impl Player {
         for row in 0u8..56 {
             p.set_upgrade_level(row, 0);
         }
-        for row in 4u8..=21 {
+        for row in 4..EXTERNAL_COUNT as u8 {
             p.set_external_level(row, 0);
         }
         p
@@ -283,7 +286,7 @@ impl Player {
 
     pub fn set_external_level(&mut self, row: u8, lvl: i32) {
         let row_idx = row as usize;
-        if row_idx >= 22 {
+        if row_idx >= EXTERNAL_COUNT {
             return;
         }
         self.external_levels[row_idx] = lvl;
@@ -315,6 +318,8 @@ impl Player {
                 };
             }
             21 => self.hades_idol_level = lvl.max(0) as u32,
+            26 => self.external_w[26] = if lvl != 0 { 1.10 } else { 1.0 },
+            29 => self.external_w[29] = if lvl >= 5 { 1.0 + l * 0.0075 } else { 1.0 }, // unlocks at Founder tier 5
             _ => {}
         }
     }
@@ -598,9 +603,15 @@ impl Player {
         let inf_leg1 = self.inf(BlockId::Leg1);
         let mult2 = u_f_42 * w15 * (1.0 + inf_dirt3) * (1.0 + inf_leg1);
         
+        let dc14 = self.w_or(26, 1.0);
+        let obelisk38 = if self.external_levels[28] >= 38 { 1.05 } else { 1.0 };
+        let founder = self.w_or(29, 1.0);
+        let mult3 = dc14 * obelisk38 * founder;
+
         let mut val = base_val;
         val *= mult1;
         val *= mult2;
+        val *= mult3;
         gm_mult(val, 2)
     }
 
@@ -618,7 +629,8 @@ impl Player {
     }
 
     pub fn loot_mod_chance(&self) -> f64 {
-        self.u_h(5) + self.u_f(24) + self.u_f(44) + self.w(18)
+        let obelisk66_bonus = if self.external_levels[28] >= 66 { 0.02 } else { 0.0 };
+        self.u_h(5) + self.u_f(24) + self.u_f(44) + self.w(18) + obelisk66_bonus
             + (0.003 + self.u_f(33)) * self.stat(Stat::Per) as f64
             + 0.002 * self.stat(Stat::Luck) as f64
             + self.inf(BlockId::Myth2) + self.inf(BlockId::Div4)
@@ -777,6 +789,52 @@ mod tests {
         // External 15/16 default to 1.0 minimum
         assert_eq!(p.external_w[15], 1.0);
         assert_eq!(p.external_w[16], 1.0);
+    }
+
+    #[test]
+    fn frag_gain_matches_in_game_account() {
+        // Asc 0 account whose Archaeology Stats popup shows 4.13x Fragment Gain.
+        let mut p = Player::new();
+        p.arch_level = 100;
+        p.current_max_floor = 157;
+        p.set_upgrade_level(5, 25);
+        p.set_upgrade_level(21, 20);
+        p.set_upgrade_level(42, 1);
+        p.set_external_level(5, 10); // Axolotl Pet Quest Rank
+        p.set_external_level(8, 70); // Geoduck tribute, 70 opened Mythic Chests
+        p.set_external_level(28, 38); // Obelisk level
+        p.set_external_level(29, 8); // Founder tier 8
+        p.cache_infernal_bonuses();
+        assert_eq!(p.frag_loot_gain_mult(), 4.13);
+    }
+
+    #[test]
+    fn frag_gain_founder_unlocks_at_tier_5() {
+        let mut p = Player::new();
+        p.set_external_level(29, 4);
+        assert_eq!(p.frag_loot_gain_mult(), 1.03);
+        p.set_external_level(29, 13);
+        assert_eq!(p.frag_loot_gain_mult(), 1.13);
+    }
+
+    #[test]
+    fn frag_gain_divine_challenge_14() {
+        let mut p = Player::new();
+        p.set_external_level(26, 1);
+        assert_eq!(p.frag_loot_gain_mult(), 1.13);
+    }
+
+    #[test]
+    fn obelisk_rewards_apply_from_their_level() {
+        let mut p = Player::new();
+        p.set_external_level(28, 37);
+        assert_eq!(p.frag_loot_gain_mult(), 1.03);
+        p.set_external_level(28, 38);
+        assert_eq!(p.frag_loot_gain_mult(), 1.08);
+        p.set_external_level(28, 65);
+        assert_eq!(p.loot_mod_chance(), 0.0);
+        p.set_external_level(28, 66);
+        assert_eq!(p.loot_mod_chance(), 0.02);
     }
 
     #[test]

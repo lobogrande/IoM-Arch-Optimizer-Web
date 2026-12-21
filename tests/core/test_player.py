@@ -750,6 +750,43 @@ class TestProgressionRewards:
         # = 1.0 * 1.01 * 1.03 * 1.0 = 1.0403
         assert p.frag_loot_gain_mult == pytest.approx(1.04, abs=0.01)
 
+    @pytest.mark.unit
+    @pytest.mark.formulas
+    @pytest.mark.parametrize("obelisk_level, expected", [(37, 1.03), (38, 1.08)])
+    def test_frag_loot_gain_mult_obelisk_38(self, obelisk_level, expected):
+        """Clearing Obelisk 38 multiplies fragment gain by 1.05"""
+        p = Player()
+        p.set_external_level(28, obelisk_level)
+
+        assert p.frag_loot_gain_mult == pytest.approx(expected)
+
+    @pytest.mark.unit
+    @pytest.mark.formulas
+    @pytest.mark.parametrize("tier, expected", [(4, 1.03), (8, 1.09), (13, 1.13)])
+    def test_frag_loot_gain_mult_founder_tier(self, tier, expected):
+        """Founder Lounge gives +0.75% per tier, unlocked at tier 5"""
+        p = Player()
+        p.set_external_level(29, tier)
+
+        assert p.frag_loot_gain_mult == pytest.approx(expected)
+
+    @pytest.mark.unit
+    @pytest.mark.formulas
+    def test_frag_loot_gain_mult_matches_in_game_account(self):
+        """Asc 0 account whose Archaeology Stats popup shows 4.13x Fragment Gain"""
+        p = Player()
+        p.arch_level = 100
+        p.current_max_floor = 157
+        p.set_upgrade_level(5, 25)
+        p.set_upgrade_level(21, 20)
+        p.set_upgrade_level(42, 1)
+        p.set_external_level(5, 10)   # Axolotl Pet Quest Rank
+        p.set_external_level(8, 70)   # Geoduck tribute, 70 opened Mythic Chests
+        p.set_external_level(28, 38)  # Obelisk level
+        p.set_external_level(29, 8)   # Founder tier 8
+
+        assert p.frag_loot_gain_mult == pytest.approx(4.13)
+
 
 class TestModifierSystem:
     """Test modifier chance and gain calculations"""
@@ -781,7 +818,17 @@ class TestModifierSystem:
         p.asc1_unlocked = True
         
         assert p.loot_mod_chance == pytest.approx(0.0)
-    
+
+    @pytest.mark.unit
+    @pytest.mark.formulas
+    @pytest.mark.parametrize("obelisk_level, expected", [(65, 0.0), (66, 0.02)])
+    def test_loot_mod_chance_obelisk_66(self, obelisk_level, expected):
+        """Clearing Obelisk 66 adds a permanent +2% loot mod chance"""
+        p = Player()
+        p.set_external_level(28, obelisk_level)
+
+        assert p.loot_mod_chance == pytest.approx(expected)
+
     @pytest.mark.unit
     @pytest.mark.formulas
     def test_loot_mod_gain_base(self):

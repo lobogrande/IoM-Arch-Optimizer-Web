@@ -248,6 +248,44 @@ describe.sequential('[CRITICAL] Store - State Setters', () => {
     });
   });
 
+  describe('loadStateFromJson', () => {
+    it('leaves Founder Lounge not purchased for a save without it', () => {
+      useStore.getState().loadStateFromJson({ settings: {}, external_upgrades: {} });
+
+      expect(useStore.getState().external_levels[29]).toBe(-1);
+    });
+
+    it('matches an imported profile saved without Founder Lounge', () => {
+      const save = { settings: {}, external_upgrades: {} };
+      useStore.getState().loadStateFromJson(save);
+      const { 29: _founder, ...ext } = useStore.getState().profiles.at(-1).data.external_levels;
+      const profile = { id: 'prof_old', name: 'Old', data: { ...useStore.getState().profiles.at(-1).data, external_levels: ext } };
+
+      useStore.getState().loadStateFromJson({ ...save, profiles: [profile], activeProfileId: null });
+
+      expect(useStore.getState().activeProfileId).toBe('prof_old');
+    });
+  });
+
+  describe('Ascension 1 requires Obelisk 66', () => {
+    it('raises Obelisk Level to 66 when Ascension 1 is set', () => {
+      const store = useStore.getState();
+      store.setExternalGroup([28], 40);
+
+      store.setSetting('asc1_unlocked', true);
+
+      expect(useStore.getState().external_levels[28]).toBe(66);
+    });
+
+    it('raises Obelisk Level to 66 for an imported Ascension 1 save without it', () => {
+      useStore.getState().loadStateFromJson({ settings: { asc1_unlocked: true }, external_upgrades: {} });
+
+      const state = useStore.getState();
+      expect(state.external_levels[28]).toBe(66);
+      expect(state.profiles.at(-1).data.external_levels[28]).toBe(66);
+    });
+  });
+
   describe('setExternalGroup Edge Cases', () => {
     it('should handle empty array gracefully', () => {
       const store = useStore.getState();

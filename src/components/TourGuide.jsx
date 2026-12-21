@@ -241,11 +241,13 @@ export default function TourGuide() {
         add(`ext-${extId}`, `#setup-ext-${extId}`, content, 'auto', 'nav-cards', 'Skip Ext Upgrades');
       };
 
+      addExt('obelisk', 'Obelisk Level: Enter the highest Obelisk you have cleared. Clearing Obelisk 38 gives x1.05 Fragment Gain, and Obelisk 66 gives +2% Loot Mod Chance.');
       addExt('axolotl', 'Axolotl Pet: A "-1" means you don\'t own it yet. A "0" means you own it but haven\'t ranked it up. Set the value according to your quest rank in the game.');
       addExt('dino', 'Dino Pet: Same as the Axolotl. "-1" means not owned, "0" means base rank. Enter your quest rank here.');
       addExt('geoduck', 'Geoduck Tribute: Enter the number of Mythic Chests owned. You can find this in your game\'s Relic menu by looking at the summary window at the top.');
       addExt('avada', 'Avada-Keda Skill: Check this box if you have purchased this skill in the game.');
       addExt('block', 'Block Bonker Skill: Check this box if you have purchased this skill in the game.');
+      addExt('founder', 'Founder Lounge: Check the box if you bought Founder, then enter your Founder tier (0-13). From tier 5, each tier gives +0.75% Fragment Gain.');
       addExt('arch_bundle', 'Archaeology Bundle: If you are past OB30 and don\'t see the VP bundle in the game store, you already bought it! Check the box.');
       addExt('asc_bundle', 'Ascension Bundle: Same as the Arch bundle, but requires defeating OB66.');
       addExt('arch_card', 'Arch Ability Card: 0=Not Owned, 1=Base, 2=Gilded, 3=Poly, 4=Infernal. If Infernal, remember to fill out the negative bonus buff below it!');
