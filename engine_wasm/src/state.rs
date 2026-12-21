@@ -10,11 +10,11 @@
 //! Schema version is bumped any time the layout changes; JS asserts a match
 //! at boot via `engine_schema_version()` (defined in lib.rs).
 //!
-//! ## Input layout (484 bytes, fixed)
+//! ## Input layout (516 bytes, fixed)
 //!
 //! ```text
 //!  off  size  field
-//!  0    1     schema_version (= 1)
+//!  0    1     schema_version (= 2)
 //!  1    1     asc1_unlocked (u8 bool)
 //!  2    1     asc2_unlocked (u8 bool)
 //!  3    1     _pad
@@ -26,16 +26,16 @@
 //!  24   8     arch_ability_infernal_bonus (f64)
 //!  32   4×7   base_stats[7] (u32 each)  — Str/Agi/Per/Int/Luck/Div/Corr
 //!  60   4×56  upgrade_levels[56] (u32 each) — indexed by upgrade ID 0..55
-//!  284  4×22  external_levels[22] (i32 each) — IDs 0..21 (0..3 unused, can be -1)
-//!  372  4×28  cards[28] (u32 each) — indexed by BlockId 0..27
-//!  484  END
+//!  284  4×30  external_levels[30] (i32 each) — IDs 0..29 (0..3 unused, can be -1)
+//!  404  4×28  cards[28] (u32 each) — indexed by BlockId 0..27
+//!  516  END
 //! ```
 //!
 //! ## Output layout (596 bytes fixed header + 12 × N variable tail)
 //!
 //! ```text
 //!  off  size      field
-//!  0    1         schema_version (= 1)
+//!  0    1         schema_version (= 2)
 //!  1    3         _pad
 //!  4    4         highest_floor (u32)
 //!  8    4         blocks_mined (u32)
@@ -69,12 +69,12 @@
 //! ```
 
 use crate::combat_loop::RunState;
-use crate::player::Player;
+use crate::player::{Player, EXTERNAL_COUNT};
 use crate::project_config::{BlockId, Stat};
 
-pub const SCHEMA_VERSION: u8 = 1;
+pub const SCHEMA_VERSION: u8 = 2;
 
-pub const INPUT_SIZE: usize = 484;
+pub const INPUT_SIZE: usize = 516;
 pub const OUTPUT_HEADER_SIZE: usize = 596;
 
 #[derive(Debug)]
@@ -129,16 +129,16 @@ pub fn deserialize_player(bytes: &[u8]) -> Result<Player, DecodeError> {
         p.set_upgrade_level(i as u8, lvl);
     }
 
-    // external_levels[22] — IDs 0..3 unused, but slots present in the buffer.
+    // external_levels[30] — IDs 0..3 unused, but slots present in the buffer.
     // Can be -1 (not unlocked), 0 (unlocked), or positive (upgraded).
-    for i in 0..22 {
+    for i in 0..EXTERNAL_COUNT {
         let lvl = read_i32(bytes, 284 + i * 4);
         p.set_external_level(i as u8, lvl);
     }
 
     // cards[28]
     for i in 0..BlockId::COUNT {
-        let lvl = read_u32(bytes, 372 + i * 4);
+        let lvl = read_u32(bytes, 404 + i * 4);
         if let Some(b) = BlockId::from_idx(i) {
             p.set_card_level(b, lvl);
         }
@@ -246,12 +246,12 @@ pub fn serialize_player(p: &Player) -> Vec<u8> {
         let o = 60 + i * 4;
         out[o..o + 4].copy_from_slice(&p.upgrade_levels[i].to_le_bytes());
     }
-    for i in 0..22 {
+    for i in 0..EXTERNAL_COUNT {
         let o = 284 + i * 4;
         out[o..o + 4].copy_from_slice(&p.external_levels[i].to_le_bytes());
     }
     for i in 0..BlockId::COUNT {
-        let o = 372 + i * 4;
+        let o = 404 + i * 4;
         out[o..o + 4].copy_from_slice(&p.cards[i].to_le_bytes());
     }
 
@@ -278,6 +278,8 @@ mod tests {
         p.set_upgrade_level(13, 25);
         p.set_external_level(4, 100);
         p.set_external_level(21, 1234);
+        p.set_external_level(28, 66);
+        p.set_external_level(29, 8);
         p.set_card_level(BlockId::Rare2, 4);
         p
     }
@@ -306,7 +308,7 @@ mod tests {
             assert_eq!(p2.upgrades_f[i].to_bits(), p1.upgrades_f[i].to_bits(), "upgrades_f[{i}]");
             assert_eq!(p2.upgrades_h[i].to_bits(), p1.upgrades_h[i].to_bits(), "upgrades_h[{i}]");
         }
-        for i in 0..22 {
+        for i in 0..EXTERNAL_COUNT {
             assert_eq!(p2.external_w[i].to_bits(), p1.external_w[i].to_bits(), "external_w[{i}]");
         }
     }

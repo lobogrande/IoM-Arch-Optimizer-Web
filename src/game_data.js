@@ -95,6 +95,7 @@ export const INFERNAL_CARD_BONUSES = {
 export const EXTERNAL_UI_GROUPS =[
     {id: "hestia", name: "Hestia Idol", rows:[4], ui_type: "number", max: 3000, img: "4_hestia.png"},
     {id: "hades", name: "Hades Idol", rows:[21], ui_type: "number", max: 6666},
+    {id: "obelisk", name: "Obelisk Level", rows:[28], ui_type: "number", max: 75, img: "28_obelisk.png", img_max_height: 120},
     {id: "axolotl", name: "Axolotl Pet Quest Rank", rows:[5], ui_type: "pet", max: 11, img: "5_axolotl.png"},
     {id: "dino", name: "Dino Pet Quest Rank", rows: [6, 7], ui_type: "pet", max: 11, img: "6_7_dino.png"},
     {id: "geoduck", name: "Geoduck Tribute", rows: [8], ui_type: "number", max: 9999, img: "8_geoduck.png"},
@@ -105,6 +106,7 @@ export const EXTERNAL_UI_GROUPS =[
     {id: "world_quest_22", name: "World Quest 22", rows:[25], ui_type: "bundle"},
     {id: "challenge_14", name: "Divine Challenge 14", rows:[26], ui_type: "bundle"},
     {id: "challenge_17", name: "Divine Challenge 17", rows:[27], ui_type: "bundle"},
+    {id: "founder", name: "Founder Lounge Tier", rows:[29], ui_type: "number", max: 13, img: "29_founder.png"},
     {id: "arch_bundle", name: "Archaeology Bundle", rows: [15], ui_type: "bundle"},
     {id: "asc_bundle", "name": "Ascension Bundle", rows:[16, 17, 18, 19], ui_type: "bundle"},
     {id: "arch_card", name: "Arch Ability Card", rows: [20], ui_type: "card", max: 4}

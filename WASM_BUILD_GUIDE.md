@@ -348,7 +348,7 @@ This would:
 
 #### What is the Schema?
 
-The WASM engine uses a **binary protocol** to exchange data with JavaScript. Player state is packed into a fixed-size byte array (484 bytes for input, 596+ bytes for output) with a specific layout:
+The WASM engine uses a **binary protocol** to exchange data with JavaScript. Player state is packed into a fixed-size byte array (516 bytes for input, 596+ bytes for output) with a specific layout:
 
 - `public/wasm_state_codec.js` - JavaScript side (encodes JS objects → bytes)
 - `engine_wasm/src/state_codec.rs` - Rust side (decodes bytes → structs)

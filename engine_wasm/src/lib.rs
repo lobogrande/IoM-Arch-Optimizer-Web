@@ -31,7 +31,7 @@ static LAST_RESULT_LEN: AtomicUsize = AtomicUsize::new(0);
 /// before parsing so a stale `.wasm` can't silently produce wrong results.
 #[no_mangle]
 pub extern "C" fn engine_schema_version() -> u32 {
-    1
+    2
 }
 
 /// Allocate `size` bytes in WASM linear memory.  JS writes input state bytes

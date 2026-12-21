@@ -45,9 +45,9 @@ export class EngineWorkerPool {
     init(onReady, onProgress) {
         return new Promise((resolve, reject) => {
             // Pass version into the worker to explicitly cache-bust the Python stat
-            // engine + the WASM engine.  v1.7.3 = backticks-in-Python-comment fix
-            // (terminated the JS template literal early and broke worker parsing).
-            const APP_VERSION = "1.7.3";
+            // engine + the WASM engine.  v1.7.4 = WASM state schema 2 (external
+            // rows 0-29), so the codec and engine.wasm must not come from cache.
+            const APP_VERSION = "1.7.4";
             const useWasmEngine = !!useStore.getState().useWasmEngine;
             const workerUrl = `/engine_worker.js?v=${APP_VERSION}${useWasmEngine ? '&engine=wasm' : ''}`;
             for (let i = 0; i < this.size; i++) {
