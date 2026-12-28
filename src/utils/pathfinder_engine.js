@@ -96,6 +96,14 @@ async function getSmoothedYields(pool, state, stats, samples = 3) {
     return avgYields;
 }
 
+const PUSH_FLOOR_LIMIT = 200;
+
+// A push preview starts with the same Block Bonker bonus as combat.
+async function getPushYields(pool, state, samples) {
+    await pool.syncState(state);
+    return getSmoothedYields(pool, state, state.push_stats, samples);
+}
+
 // Strict budget enforcer to strip cheating/over-budget builds and fill under-budget builds
 const enforceBudget = (build, statsList, budget, caps) => {
     const b = { ...build };
@@ -253,7 +261,8 @@ async function runFastOptimizer(pool, state, targetMetric, budget, previousBuild
     // --- EMPIRICAL DIMENSION REDUCTION (MAX FLOOR PUSHES ONLY) ---
     // Based on 150+ floors of telemetry, we aggressively prune dead stats to exponentially speed up the grid search
     if (targetMetric === 'highest_floor') {
-        const floor = state.current_max_floor;
+        // Keep the existing search bounds independent of the player's combat bonus.
+        const floor = PUSH_FLOOR_LIMIT;
         const wiggle = 3; // Allow up to 3 points of micro-optimization for niche Armor Pen / Mod synergies
         
         if (floor >= 25) {
@@ -419,11 +428,9 @@ async function runFastOptimizer(pool, state, targetMetric, budget, previousBuild
 // Multi-Floor Fast Lane: Evaluates the absolute maximum limit of the current build
 // and collapses all intermediate floor pushes into a single O(1) jump calculation!
 async function attemptMultiFloorPush(pool, state, maxTimePenaltySecs, minWinRateReq = 0.05, samples = 150) {
-    // Uncap the test state so the engine runs stamina to absolute failure
-    const testState = { ...state, current_max_floor: 200 };
-    await pool.syncState(testState);
-    
-    const tasks = Array.from({ length: samples }, () => pool.runTask(state.push_stats, testState.upgrade_levels, testState.external_levels, testState.cards));
+    // Combat already runs until stamina is depleted.
+    await pool.syncState(state);
+    const tasks = Array.from({ length: samples }, () => pool.runTask(state.push_stats, state.upgrade_levels, state.external_levels, state.cards));
     const batchResults = await Promise.all(tasks);
     
     let totalTimeSec = 0;
@@ -450,7 +457,7 @@ async function attemptMultiFloorPush(pool, state, maxTimePenaltySecs, minWinRate
     let finalWinRate = 0;
 
     // Evaluate each step cumulatively to safely measure the penalty required to reach the ceiling
-    for (let f = currentFloor + 1; f <= Math.min(200, highestFloors[0]); f++) {
+    for (let f = currentFloor + 1; f <= Math.min(PUSH_FLOOR_LIMIT, highestFloors[0]); f++) {
         const successes = highestFloors.filter(hf => hf >= f).length;
         const winRate = successes / samples;
         
@@ -473,8 +480,6 @@ async function attemptMultiFloorPush(pool, state, maxTimePenaltySecs, minWinRate
         totalTimePenalty += stepTimePenalty;
         finalWinRate = winRate;
     }
-
-    await pool.syncState(state);
 
     if (bestFloor > currentFloor) {
         return {
@@ -678,16 +683,12 @@ export async function runPathfinderSimulation(startState, targetLevel, initialFr
     report(`Establishing Baseline Push Build...`);
     await new Promise(r => setTimeout(r, 10)); // Force UI Paint
 
-    // 2. Establish perfect Push Build (Against uncapped gradient!)
-    const pushTestState = { ...state, current_max_floor: 200 };
-    const optPush = await runFastOptimizer(pool, pushTestState, 'highest_floor', expectedBudget, state.push_stats, 12); // Bumped validation samples to reliably catch 5-10% win rates
+    // 2. Optimize the push build using the recorded floor.
+    const optPush = await runFastOptimizer(pool, state, 'highest_floor', expectedBudget, state.push_stats, 12); // Bumped validation samples to reliably catch 5-10% win rates
     state.push_stats = optPush.bestBuild;
     
-    // 3. Generate baseline UI Push Yields against actual target floor
-    const pushActualTargetState = { ...state, current_max_floor: state.current_max_floor + 1 };
-    currentPushYields = await getSmoothedYields(pool, pushActualTargetState, state.push_stats, 5);
-    
-    await pool.syncState(state);
+    // 3. Estimate push yields with the same bonuses used during optimization.
+    currentPushYields = await getPushYields(pool, state, 5);
 
     const farmStr = formatBuildStr(state.base_stats, state);
     const pushStr = formatBuildStr(state.push_stats, state);
@@ -1149,10 +1150,7 @@ export async function runPathfinderSimulation(startState, targetLevel, initialFr
                         const effectiveCaps = getEffectiveStatCaps(state);
                         state.push_stats = enforceBudget(state.push_stats, statsKeys, totalBudget, effectiveCaps);
 
-                        const pushActualTargetState = { ...state, current_max_floor: state.current_max_floor + 1 };
-                        await pool.syncState(pushActualTargetState);
-                        currentPushYields = await getSmoothedYields(pool, pushActualTargetState, state.push_stats, 3);
-                        await pool.syncState(state);
+                        currentPushYields = await getPushYields(pool, state, 3);
                         
                         lastFarmStr = formatBuildStr(state.base_stats, state);
                         lastPushStr = formatBuildStr(state.push_stats, state);
@@ -1226,10 +1224,7 @@ export async function runPathfinderSimulation(startState, targetLevel, initialFr
                 state.push_stats = enforceBudget(state.push_stats, statsKeys, totalBudget, effectiveCaps);
 
                 // We just sync the yields of the topped-up push build here so the UI snapshot isn't broken.
-                const pushActualTargetState = { ...state, current_max_floor: state.current_max_floor + 1 };
-                await pool.syncState(pushActualTargetState);
-                currentPushYields = await getSmoothedYields(pool, pushActualTargetState, state.push_stats, 3);
-                await pool.syncState(state);
+                currentPushYields = await getPushYields(pool, state, 3);
                 
                 // unspentPoints = 0; // Tracked for future use
                 pushBuildIsStale = true; // Stat points added!
@@ -1243,10 +1238,7 @@ export async function runPathfinderSimulation(startState, targetLevel, initialFr
                 currentFarmYields = await getSmoothedYields(pool, state, state.base_stats, 3);
                 currentFragPotential = currentFarmYields; // Shadow build logic is disabled in fast-forward
                 
-                const pushActualTargetState = { ...state, current_max_floor: state.current_max_floor + 1 };
-                await pool.syncState(pushActualTargetState);
-                currentPushYields = await getSmoothedYields(pool, pushActualTargetState, state.push_stats, 3);
-                await pool.syncState(state);
+                currentPushYields = await getPushYields(pool, state, 3);
                 
                 // unspentPoints = 0; // Tracked for future use
                 pushBuildIsStale = true;
@@ -1309,10 +1301,7 @@ export async function runPathfinderSimulation(startState, targetLevel, initialFr
                 const effectiveCaps = getEffectiveStatCaps(state);
                 state.push_stats = enforceBudget(state.push_stats, statsKeys, totalBudget, effectiveCaps);
 
-                const pushActualTargetState = { ...state, current_max_floor: state.current_max_floor + 1 };
-                await pool.syncState(pushActualTargetState);
-                currentPushYields = await getSmoothedYields(pool, pushActualTargetState, state.push_stats, 3);
-                await pool.syncState(state);
+                currentPushYields = await getPushYields(pool, state, 3);
 
                 if (nextUpgradeId === 12) {
                     upgDesc += `. Gained +1 Stat Point -> Farm: ${formatBuildStr(state.base_stats, state)} | Push: ${formatBuildStr(state.push_stats, state)}`;
@@ -1332,10 +1321,7 @@ export async function runPathfinderSimulation(startState, targetLevel, initialFr
                 currentFragPotential = await getShadowFragYields(pool, state, currentBudget, getEffectiveStatCaps(state));
             }
                 
-                const pushActualTargetState = { ...state, current_max_floor: state.current_max_floor + 1 };
-                await pool.syncState(pushActualTargetState);
-                currentPushYields = await getSmoothedYields(pool, pushActualTargetState, state.push_stats, 3);
-                await pool.syncState(state);
+                currentPushYields = await getPushYields(pool, state, 3);
             }
             
             const farmStr = formatBuildStr(state.base_stats, state);
@@ -1386,10 +1372,7 @@ export async function runPathfinderSimulation(startState, targetLevel, initialFr
             const effectiveCaps = getEffectiveStatCaps(state);
             state.push_stats = enforceBudget(state.push_stats, statsKeys, totalBudget, effectiveCaps);
 
-            const pushActualTargetState = { ...state, current_max_floor: state.current_max_floor + 1 };
-            await pool.syncState(pushActualTargetState);
-            currentPushYields = await getSmoothedYields(pool, pushActualTargetState, state.push_stats, 3);
-            await pool.syncState(state);
+            currentPushYields = await getPushYields(pool, state, 3);
             
             pushBuildIsStale = true; // Cards always confer combat power
 
@@ -1453,7 +1436,7 @@ export async function runPathfinderSimulation(startState, targetLevel, initialFr
         }
 
         // Floor Pushing permanently disables itself once Floor 200 is reached
-        if (!hasInstantUpgrade && state.current_max_floor < 200) {
+        if (!hasInstantUpgrade && state.current_max_floor < PUSH_FLOOR_LIMIT) {
             // Note: pushBuildIsStale is now controlled globally by combat events!
 
             while (true) {
@@ -1468,8 +1451,7 @@ export async function runPathfinderSimulation(startState, targetLevel, initialFr
                     await new Promise(r => setTimeout(r, 10));
                     
                     const pushBudget = state.arch_level + (state.upgrade_levels[12] || 0);
-                    const pushTestState = { ...state, current_max_floor: 200 };
-                    const optPush = await runFastOptimizer(pool, pushTestState, 'highest_floor', pushBudget, state.push_stats, 12);
+                    const optPush = await runFastOptimizer(pool, state, 'highest_floor', pushBudget, state.push_stats, 12);
                     state.push_stats = optPush.bestBuild;
                     lastPushStr = formatBuildStr(state.push_stats, state);
                     pushBuildIsStale = false;
@@ -1522,10 +1504,7 @@ export async function runPathfinderSimulation(startState, targetLevel, initialFr
                         currentFragPotential = await getShadowFragYields(pool, state, currentBudget, getEffectiveStatCaps(state));
                     }
                     
-                    const pushTestState = { ...state, current_max_floor: state.current_max_floor + 1 };
-                    await pool.syncState(pushTestState);
-                    currentPushYields = await getSmoothedYields(pool, pushTestState, state.push_stats, 3);
-                    await pool.syncState(state);
+                    currentPushYields = await getPushYields(pool, state, 3);
 
                     // Calculate newly unlocked upgrades across ALL floors gained in the jump!
                 const newUpgs = Object.entries(UPGRADE_LEVEL_REQS)

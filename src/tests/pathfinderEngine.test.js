@@ -1,6 +1,6 @@
 // Tests for pathfinder_engine.js - Pure helper functions
 import { describe, it, expect } from 'vitest';
-import { getExpRequired, __test__ } from '../utils/pathfinder_engine.js';
+import { getExpRequired, runPathfinderSimulation, __test__ } from '../utils/pathfinder_engine.js';
 
 const { 
   isCrippledPhase, 
@@ -341,3 +341,19 @@ describe('[CRITICAL] Pathfinder - enforceBudget', () => {
   });
 });
 
+
+it('uses the recorded floor for push trials and previews until a push succeeds', async () => {
+  const floors = new Set();
+  const pool = {
+    async syncState(state) { floors.add(state.current_max_floor); },
+    async runTask() { return { highest_floor: 24, total_time: 1, xp_per_min: 60 }; },
+  };
+  const start = {
+    arch_level: 2, current_max_floor: 22, base_stats: { Str: 2 },
+    upgrade_levels: {}, external_levels: { 12: 1, 13: 1 }, cards: {},
+  };
+  const result = await runPathfinderSimulation(start, 3, {}, pool, 20);
+  expect(result.final_state.arch_level).toBe(3);
+  expect(result.final_state.current_max_floor).toBe(24);
+  expect([...floors]).toEqual([22, 24]);
+});
